@@ -62,7 +62,7 @@ if (!canvas || !logic) {
 }
 
 const UNIT = 0.42;
-const BODY_CENTER = 1.45;
+const BODY_CENTER = 1.56;
 const ACTOR_HOVER = 0.12;
 const ARM_REST = {
     // lookAt mirrors local +X, so anatomical right lives on -X.
@@ -112,7 +112,7 @@ const renderer = new THREE.WebGLRenderer({
 });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 function glossy(color, extra) {
@@ -170,10 +170,14 @@ function setActorOpacity(mesh, alpha) {
     setMaterialOpacity(mesh, alpha);
 }
 
-scene.add(new THREE.HemisphereLight(0xfff6ea, 0xbee4e3, 1.95));
-const sun = new THREE.DirectionalLight(0xffe5bd, 1.95);
-sun.position.set(-12, 18, 10);
+scene.add(new THREE.HemisphereLight(0xfff3e8, 0xb4d5e0, 1.48));
+const fill = new THREE.DirectionalLight(0xffe6d5, 1.42);
+fill.position.set(-7, 3, 8);
+scene.add(fill);
+const sun = new THREE.DirectionalLight(0xffdfae, 3.3);
+sun.position.set(-16, 14, -9);
 sun.castShadow = true;
+sun.shadow.radius = 4;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
 sun.shadow.normalBias = 0.025;
@@ -192,12 +196,12 @@ const METER_FORWARD = 0.2;
 const METER_MARK_RADIUS = 0.185;
 const METER_MARK_THICK = 0.05;
 const METER_SEGMENTS = 28;
-const SCOREBOARD_SIDE = 4.85;
+const SCOREBOARD_SIDE = -3.44;
 const SCOREBOARD_WIDTH = 2.55;
 const SCOREBOARD_HEIGHT = 2.05;
 const SCOREBOARD_MOBILE_BASE_Y = 3.12;
-const CAM_SIDE = 1;
-const LOOK_X = 1;
+const CAM_SIDE = 1.5;
+const LOOK_X = 1.5;
 let camSide = CAM_SIDE;
 let lookX = LOOK_X;
 let camBack = 20;
@@ -1052,7 +1056,10 @@ function placeActors(elapsed, dt = 0) {
     }
     const dir = logic.throwDirection(game);
     const missDiscIn = miss && game.resultT >= MISS_DISC_IN_START;
-    const introRunning = aiming && receiverIntro > 0;
+    // Stage both players together for the greeting, then send the receiver
+    // downfield during the existing turn. Never move the logical catch point.
+    const greeting = faceCameraIdle ? 1 - smoothstep(0, 1, idleReturnTurn) : smoothstep(0, 1, openTurn);
+    const introRunning = aiming && (receiverIntro > 0 || (greeting > 0 && greeting < 1));
     const receiverRunning = throwing || introRunning;
     const willCatch = throwing && logic.judgeLanding(game, game.landing) === "caught";
     const runPhase = elapsed * 12;
@@ -1061,6 +1068,11 @@ function placeActors(elapsed, dt = 0) {
     const flight = Math.max(0, Math.min(1, game.throwT || 0));
     throwerWorld.copy(fieldToWorld(game.thrower.x, game.thrower.y, 0));
     receiverWorld.copy(fieldToWorld(receiverPos.x, receiverPos.y, 0));
+    if (greeting > 0) {
+        const startX = isPortrait ? 2.75 : 5.85;
+        receiverWorld.x = THREE.MathUtils.lerp(receiverWorld.x, startX + receiverIntro * 6, greeting);
+        receiverWorld.z = THREE.MathUtils.lerp(receiverWorld.z, throwerWorld.z - (isPortrait ? 14 : 2.7), greeting);
+    }
 
     if (caught) {
         parkActor(throwerMesh);
@@ -1114,6 +1126,7 @@ function placeActors(elapsed, dt = 0) {
     }
 
     showActor(receiverMesh);
+    throwerMesh.rotateY(0.43 * greeting);
     receiverMesh.position.copy(receiverWorld);
     receiverMesh.position.y = ACTOR_HOVER + runBob + (introRunning ? (1 - receiverIntro) * 0.08 : 0);
 
@@ -1131,6 +1144,7 @@ function placeActors(elapsed, dt = 0) {
     const runLookX = THREE.MathUtils.lerp(throwerWorld.x, cutLookX, throwing ? lookBlend : 0);
     const runLookZ = THREE.MathUtils.lerp(throwerWorld.z, cutLookZ, throwing ? lookBlend : 0);
     receiverMesh.lookAt(runLookX, receiverMesh.position.y, runLookZ);
+    receiverMesh.rotateY((isPortrait ? -0.26 : 0.46) * greeting);
     if (receiverFaceYaw > 0.0005) {
         receiverMesh.rotateY(-receiverFaceYaw);
     }
@@ -1222,6 +1236,15 @@ function placeActors(elapsed, dt = 0) {
     const leap = willCatch ? Math.sin(Math.PI * smoothstep(0.74, 1, flight)) : 0;
     receiverMesh.position.y += leap * 0.76;
     receiverMesh.userData.rightArm.position.y += leap * 0.55;
+    const bounce = greeting * Math.max(0, Math.sin(elapsed * 3.4 + 1.1));
+    receiverMesh.position.y += 0.26 * bounce;
+    receiverMesh.rotateZ(-0.1 * greeting);
+    receiverMesh.userData.leftArm.position.y += 0.38 * bounce;
+    receiverMesh.userData.rightArm.position.z += 0.55 * greeting;
+    receiverMesh.userData.rightArm.position.y += 0.2 * greeting;
+    if (bounce > 0) {
+        poseRun(receiverMesh, elapsed * 3.4 + 1.1, bounce);
+    }
     animatePuffer(throwerMesh, elapsed, -0.09 * windup + hop * 0.06);
     animatePuffer(receiverMesh, elapsed + 1.2, leap * 0.07);
 
@@ -1380,7 +1403,8 @@ function placeActors(elapsed, dt = 0) {
                 throwerWorld.z + METER_FORWARD
             );
         }
-        scoreboard.scale.set(1, boardGrow, 1);
+        const boardScale = isPortrait ? 0.93 : 0.87;
+        scoreboard.scale.set(boardScale, boardScale * boardGrow, 1);
         scoreboard.up.set(0, 1, 0);
         scoreboard.lookAt(cameraPos.x, scoreboard.position.y, cameraPos.z);
         scoreboard.material.opacity =
@@ -1397,7 +1421,8 @@ function placeActors(elapsed, dt = 0) {
     }
     if (showFirstThrowHelper && throwerMesh.visible && !caught) {
         helperLabel.visible = true;
-        helperLabel.position.set(throwerWorld.x + 0.45, 0.65, throwerWorld.z - dir * (isPortrait ? 4.5 : 3.6));
+        const labelOffset = isPortrait ? 4.5 : camBack * 0.29;
+        helperLabel.position.set(throwerWorld.x + 0.45, 0.5, throwerWorld.z - dir * labelOffset);
         helperLabel.up.set(0, 1, 0);
         helperLabel.lookAt(cameraPos.x, helperLabel.position.y, cameraPos.z);
     } else {
@@ -1425,8 +1450,8 @@ function placeActors(elapsed, dt = 0) {
     }
 
     const back = -dir * camBack;
-    resetCam.set(throwerWorld.x + camSide, 4.25, throwerWorld.z + back);
-    resetLook.set(throwerWorld.x + lookX, 2.1, throwerWorld.z + dir * 10);
+    resetCam.set(throwerWorld.x + camSide, isPortrait ? 4.25 : 3.25, throwerWorld.z + back);
+    resetLook.set(throwerWorld.x + lookX, isPortrait ? 2.1 : 1.62, throwerWorld.z + dir * 10);
     if (throwing || caught) {
         // Sweep slightly to the outside of the bank and settle behind the catch.
         const arc = game.disc.height;
@@ -1474,8 +1499,8 @@ function updateCamera(dt) {
     camera.position.copy(cameraPos);
     camera.lookAt(cameraLook);
     sun.target.position.set(0, 0, cameraPos.z - camBack);
-    sun.position.z = sun.target.position.z + 10;
-    seaside.follow(cameraPos.z);
+    sun.position.z = sun.target.position.z - 9;
+    seaside.follow(cameraPos.z, elapsed);
 }
 
 function resize() {
@@ -1487,7 +1512,7 @@ function resize() {
     isPortrait = portrait;
     camSide = portrait ? 0.46 : CAM_SIDE;
     lookX = portrait ? 0.46 : LOOK_X;
-    camBack = portrait ? Math.max(15, 8 / camera.aspect) : 13;
+    camBack = portrait ? Math.max(15, 8 / camera.aspect) : Math.max(11.25, 17.6 / camera.aspect);
     camera.fov = portrait ? 40 : 42;
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -1719,8 +1744,8 @@ function onPointerDown(event) {
         markUserActive();
         if (faceCameraIdle) {
             faceCameraIdle = false;
+            openTurn = 1 - idleReturnTurn;
             idleReturnTurn = 0;
-            openTurn = 1;
         }
         event.preventDefault();
         try {
