@@ -19,6 +19,22 @@ function throwWithPower(power) {
     return game;
 }
 
+for (const power of [0, 0.15, 0.64, 1]) {
+    const launch = logic.flightPath(0.05, power);
+    assert.deepStrictEqual(launch, { progress: 0, height: 0, bank: 0 });
+    let previous = launch;
+    for (let frame = 6; frame <= 100; frame++) {
+        const path = logic.flightPath(frame / 100, power);
+        assert.ok(path.progress > previous.progress && path.progress <= 1);
+        assert.ok(path.height >= 0 && path.height <= 1);
+        previous = path;
+    }
+    assert.deepStrictEqual(previous, { progress: 1, height: 0, bank: 0 });
+}
+const glide = logic.flightPath(0.525, 0.64);
+assert.ok(glide.bank > 0);
+assert.ok(glide.height > logic.flightPath(0.525, 0.15).height);
+
 var shortGame = throwWithPower(0.15);
 assert.strictEqual(shortGame.result, "short");
 assert.strictEqual(shortGame.state, "result");
