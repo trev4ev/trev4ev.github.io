@@ -251,16 +251,28 @@
         return true;
     }
 
+    // A brief wrist snap, followed by a glide with mild drag. The lateral
+    // bank always returns to the original aim line at the power-based landing.
+    function flightPath(t, power) {
+        var glide = clamp((t - 0.05) / 0.95, 0, 1);
+        var arc = 4 * glide * (1 - glide);
+        return {
+            progress: glide + 0.08 * arc,
+            height: arc * (0.22 + 0.78 * power),
+            bank: arc * power * 7
+        };
+    }
+
     function updateThrowing(game, dt) {
         if (game.state !== "throwing") {
             return;
         }
         game.throwT += dt / THROW_DURATION;
         var t = Math.min(1, game.throwT);
-        var eased = 1 - (1 - t) * (1 - t);
-        game.disc.x = game.thrower.x + (game.landing.x - game.thrower.x) * eased;
-        game.disc.y = game.thrower.y + (game.landing.y - game.thrower.y) * eased;
-        game.disc.height = Math.sin(t * Math.PI);
+        var path = flightPath(t, game.lockedPower);
+        game.disc.x = game.thrower.x + path.bank;
+        game.disc.y = game.thrower.y + (game.landing.y - game.thrower.y) * path.progress;
+        game.disc.height = path.height;
         if (t >= 1) {
             finishThrow(game);
         }
@@ -376,6 +388,7 @@
         CUT_SIDE_OFFSET: CUT_SIDE_OFFSET,
         CUT_DOWNFIELD_OFFSET: CUT_DOWNFIELD_OFFSET,
         createGame: createGame,
+        flightPath: flightPath,
         update: update,
         beginCharge: beginCharge,
         cancelCharge: cancelCharge,
