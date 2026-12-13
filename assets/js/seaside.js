@@ -10,78 +10,15 @@ function paint(width, height, draw) {
     return texture;
 }
 
-// Paint distant scenery once, so the little ripples don't cost a draw call each.
-function panorama(ctx) {
-    const sky = ctx.createLinearGradient(0, 0, 0, 410);
-    sky.addColorStop(0, "#92dce9");
-    sky.addColorStop(0.63, "#ffebce");
-    sky.addColorStop(1, "#ffbe91");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 2048, 416);
-    const glow = ctx.createRadialGradient(1420, 299, 48, 1420, 299, 260);
-    glow.addColorStop(0, "#fffbd6");
-    glow.addColorStop(1, "#ffda9300");
-    ctx.fillStyle = glow;
-    ctx.fillRect(1100, 0, 600, 410);
-    function ellipse(x, y, w, h, color) {
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.ellipse(x, y, w, h, 0, 0, Math.PI * 2);
-        ctx.fill();
-    }
-    ellipse(1420, 299, 54, 54, "#fffde7");
-    for (const [x, y, size] of [[136, 155, 1], [870, 245, 0.6], [1180, 112, 0.8],
-        [1770, 215, 1.3], [480, 300, 0.55]]) {
-        for (const [offset, radius] of [[-72, 31], [-25, 55], [32, 38], [76, 20]]) {
-            ellipse(x + offset * size, y, radius * size, radius * size * 0.8, "#fff7e4");
-        }
-        ellipse(x, y + 14 * size, 142 * size, 15 * size, "#fff7e4");
-    }
-    for (const [x, y, s] of [[1280, 245, 1], [1318, 220, 0.7], [1225, 262, 0.6]]) {
-        ctx.strokeStyle = "#77665c";
-        ctx.lineWidth = 3 * s;
-        ctx.beginPath();
-        ctx.moveTo(x - 16 * s, y - 5 * s);
-        ctx.quadraticCurveTo(x - 4 * s, y - 7 * s, x, y);
-        ctx.quadraticCurveTo(x + 6 * s, y - 10 * s, x + 15 * s, y - 9 * s);
-        ctx.stroke();
-    }
-    for (const x of [50, 575, 1680, 2100]) {
-        ellipse(x, 425, 175, 82, "#89b5b4");
-        ellipse(x - 145, 420, 118, 53, "#89b5b4");
-        ellipse(x + 90, 422, 180, 46, "#609da3");
-    }
-    const water = ctx.createLinearGradient(0, 410, 0, 670);
-    water.addColorStop(0, "#4bacbf");
-    water.addColorStop(1, "#7be2d9");
-    ctx.fillStyle = water;
-    ctx.fillRect(0, 410, 2048, 614);
-    for (let i = 0; i < 420; i++) {
-        const y = 412 + (i * 53 % 230);
-        ellipse(i * 793 % 2048, y, 5 + i % 28, 1.5, "#e3ffff66");
-        if (i < 80) ellipse(1350 + i * 47 % 140, y, 12 + i % 26, 2, "#fff5cbbf");
-    }
-    for (let x = 1740; x < 2100; x += 65) {
-        ctx.fillStyle = "#915d45";
-        ctx.fillRect(x, 382, 15, 92);
-        ctx.fillStyle = "#ffc485";
-        ctx.fillRect(x, 382, 15, 5);
-    }
-    ctx.fillStyle = "#ab6950";
-    ctx.fillRect(1718, 411, 330, 15);
-    ctx.fillStyle = "#ffd899";
-    ctx.fillRect(1718, 406, 330, 5);
-}
-
 function court(ctx) {
     const gradient = ctx.createLinearGradient(0, 0, 1024, 0);
-    gradient.addColorStop(0, "#ffe3a4");
-    gradient.addColorStop(0.45, "#a2dfcc");
-    gradient.addColorStop(1, "#58bdb7");
+    gradient.addColorStop(0, "#f6d8aa");
+    gradient.addColorStop(0.5, "#9bc9be");
+    gradient.addColorStop(1, "#65a5aa");
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, 1024, 2048);
     ctx.strokeStyle = "#fffce2";
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 6;
     ctx.strokeRect(40, -10, 944, 2068);
     for (const y of [320, 1024, 1728]) {
         ctx.beginPath();
@@ -117,31 +54,121 @@ export function makeContactShadow(scene) {
     };
 }
 
+// One background pass. Coordinates run down from the top of the screen;
+// the water starts at 28%, below the clouds and islands in the shore image.
+function makeSky(scene) {
+    const sky = new THREE.TextureLoader().load(new URL("../images/tidepool-coast.webp", import.meta.url).href);
+    sky.colorSpace = THREE.SRGBColorSpace;
+    const uniforms = {
+        coast: { value: sky },
+        time: { value: 0 },
+        aspect: { value: 1 }
+    };
+    const material = new THREE.ShaderMaterial({
+        depthWrite: false,
+        uniforms,
+        vertexShader: `
+            varying vec2 screen;
+            void main() {
+                screen = vec2(uv.x, 1.0 - uv.y);
+                gl_Position = vec4(position.xy, 1.0, 1.0);
+            }`,
+        fragmentShader: `
+            uniform float time, aspect;
+            uniform sampler2D coast;
+            varying vec2 screen;
+
+            float gull(vec2 p, float phase) {
+                float x = abs(p.x);
+                float flap = sin(phase) * 0.36;
+                float wing = p.y + x * (0.8 + flap - 0.58 * x);
+                return (1.0 - smoothstep(0.04, 0.15, abs(wing))) *
+                       (1.0 - smoothstep(0.45, 1.0, x));
+            }
+
+            void main() {
+                vec2 uv = vec2(0.95 + (screen.x - 0.95) * min(aspect / 1.54, 1.0), screen.y * 1.55);
+                float sunset = 0.5 - 0.5 * cos(time * 0.082);
+                vec2 sun = vec2(0.65, 0.194 + 0.072 * sunset);
+                vec2 delta = (screen - sun) * vec2(aspect, 1.0);
+                float sea = smoothstep(0.28, 0.35, screen.y);
+                float ripple = sin(uv.y * 110.0 + time * 2.0 + sin(uv.x * 35.0 + time));
+                uv.y += sea * (0.004 * ripple + 0.006 * sin(uv.x * 26.0 - time + uv.y * 50.0));
+                uv.x += (1.0 - smoothstep(0.14, 0.26, screen.y)) * 0.047 * sin(time * 0.14);
+                vec3 color = texture2D(coast, vec2(uv.x, 1.0 - uv.y)).rgb;
+                float distanceToSun = length(delta);
+                color += vec3(0.55, 0.32, 0.10) * exp(-9.0 * distanceToSun);
+                color = mix(color, vec3(1.0, 0.98, 0.81), 1.0 - smoothstep(0.039, 0.043, distanceToSun));
+                float sparkle = smoothstep(0.78, 1.0, ripple * sin(uv.y * 490.0 - time));
+                color += vec3(1.0, 0.76, 0.45) * sea * (0.14 + 0.65 * sparkle) * exp(-15.0 * abs(delta.x));
+                color *= mix(vec3(1.0), vec3(1.04, 0.88, 0.79), sunset);
+                if (screen.y < 0.31) {
+                    // Keep silhouettes below the bio on narrow displays.
+                    float altitude = aspect < 1.1 ? 0.24 : 0.11;
+                    vec2 flock = vec2(fract(0.47 + time * 0.032) * 1.4 - 0.2, altitude + 0.018 * sin(time * 0.53));
+                    vec2 p = (screen - flock) * vec2(aspect, 1.0);
+                    float birds = gull(p / 0.021, time * 4.0)
+                        + gull((p - vec2(0.054, -0.025)) / 0.016, time * 4.5 + 1.0)
+                        + gull((p - vec2(-0.042, 0.029)) / 0.014, time * 3.7);
+                    float fade = aspect < 1.1 ? 1.0 : smoothstep(0.42, 0.53, screen.x);
+                    color = mix(color, vec3(0.12, 0.087, 0.066), birds * fade);
+                }
+                gl_FragColor = vec4(color, 1.0);
+                #include <colorspace_fragment>
+            }`
+    });
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    backdrop.frustumCulled = false;
+    // Let opaque court pixels reject the sky shader early.
+    backdrop.renderOrder = 1;
+    scene.add(backdrop);
+    return uniforms;
+}
+
 export function addSeaside(scene) {
-    const sky = paint(2048, 1024, panorama);
-    scene.background = sky;
+    const sky = makeSky(scene);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
     const map = paint(1024, 2048, court);
     map.anisotropy = 4;
     map.wrapT = THREE.RepeatWrapping;
+    const grain = paint(256, 256, ctx => {
+        const noise = ctx.createImageData(256, 256);
+        for (let i = 0; i < noise.data.length; i += 4) {
+            noise.data.fill(Math.random() * 255, i, i + 3);
+            noise.data[i + 3] = 255;
+        }
+        ctx.putImageData(noise, 0, 0);
+    });
+    grain.wrapS = grain.wrapT = THREE.RepeatWrapping;
+    grain.repeat.set(24, 48);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(52, 104),
-        new THREE.MeshStandardMaterial({ map, roughness: 1 }));
+        new THREE.MeshStandardMaterial({ map, roughness: 0.86, bumpMap: grain, bumpScale: 0.028 }));
     ground.rotation.x = -Math.PI / 2;
     ground.position.z = -4;
     ground.receiveShadow = true;
     scene.add(ground);
 
+    // Extend the court to the horizon without stretching the painted markings.
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(260, 104),
+        new THREE.MeshStandardMaterial({ color: 0xa2c8bf, roughness: 1 }));
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = -0.02;
+    scene.add(apron);
     const rail = new THREE.Shape();
-    rail.moveTo(-26, 0);
-    rail.lineTo(-26, 0.44);
-    for (let x = -26; x < 26; x += 2) {
+    rail.moveTo(-40, 0);
+    rail.lineTo(-40, 0.44);
+    for (let x = -40; x < 40; x += 2) {
         rail.bezierCurveTo(x + 0.55, 0.44, x + 0.55, 1.45, x + 1.38, 1.02);
         rail.bezierCurveTo(x + 0.95, 0.95, x + 1.33, 0.44, x + 2, 0.44);
     }
-    rail.lineTo(26, 0);
+    rail.lineTo(40, 0);
     const waves = new THREE.Mesh(new THREE.ExtrudeGeometry(rail, {
         depth: 0.25, bevelSize: 0.06, bevelThickness: 0.08, curveSegments: 8
     }), new THREE.MeshStandardMaterial({ color: 0xfff1cf }));
-    waves.position.z = -55.8;
+    waves.scale.set(3.3, 3.2, 3);
+    const face = new THREE.Mesh(waves.geometry, new THREE.MeshStandardMaterial({ color: 0x549194 }));
+    face.position.set(0, -0.15, 0.02);
+    waves.add(face);
     scene.add(waves);
     // The camera and players are rebased after every catch. Scroll the UVs
     // by the accumulated distance so the painted lines stay underfoot.
@@ -150,14 +177,16 @@ export function addSeaside(scene) {
         advance(dz) {
             distance += dz;
         },
-        follow(z) {
+        follow(z, elapsed) {
+            sky.time.value = reducedMotion.matches ? 0 : elapsed;
             ground.position.z = z - 38;
+            apron.position.z = ground.position.z;
             waves.position.z = ground.position.z - 51.8;
             map.offset.y = (distance - ground.position.z - 4) / 104;
+            grain.offset.y = map.offset.y * grain.repeat.y;
         },
         resize(aspect) {
-            sky.repeat.x = Math.min(1, aspect / 2);
-            sky.offset.x = (1 - sky.repeat.x) * 0.76;
+            sky.aspect.value = aspect;
         }
     };
 }
